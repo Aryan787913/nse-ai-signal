@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>NSE AI Signal Engine · ARIMA + SARIMA + LSTM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#07090d;--bg2:#0d1117;--bg3:#131a24;--bg4:#1a2535;--bg5:#1f2d42;
+  --border:rgba(99,179,237,0.08);--border2:rgba(99,179,237,0.18);--border3:rgba(99,179,237,0.32);
+  --text:#dce8f5;--text2:#7a9bbf;--text3:#3d5a7a;--text4:#1e3352;
+  --cyan:#38bdf8;--cyan-d:rgba(56,189,248,0.12);--cyan-g:rgba(56,189,248,0.22);
+  --green:#4ade80;--green-d:rgba(74,222,128,0.11);
+  --red:#f87171;--red-d:rgba(248,113,113,0.11);
+  --amber:#fbbf24;--amber-d:rgba(251,191,36,0.11);
+  --purple:#a78bfa;--purple-d:rgba(167,139,250,0.11);
+  --mono:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(56,189,248,0.05),transparent);pointer-events:none;z-index:0}
+.wrap{max-width:1020px;margin:0 auto;padding:0 18px;position:relative;z-index:1}
+
+header{padding:26px 0 22px;border-bottom:1px solid var(--border)}
+.hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.brand{display:flex;align-items:center;gap:14px}
+.brand-icon{width:40px;height:40px;border:1px solid var(--border3);border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--cyan-d)}
+.brand-icon svg{width:20px;height:20px;stroke:var(--cyan);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.brand-name{font-family:var(--mono);font-size:14px;font-weight:700;color:var(--text)}
+.brand-sub{font-size:11px;color:var(--text2);margin-top:2px}
+.hdr-pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-family:var(--mono);font-size:10px;padding:4px 10px;border-radius:100px;border:1px solid;letter-spacing:.04em}
+.pill-c{color:var(--cyan);border-color:rgba(56,189,248,.3);background:var(--cyan-d)}
+.pill-p{color:var(--purple);border-color:rgba(167,139,250,.3);background:var(--purple-d)}
+.pill-a{color:var(--amber);border-color:rgba(251,191,36,.3);background:var(--amber-d)}
+
+.tab-bar{display:flex;gap:2px;margin:22px 0 18px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:4px;width:fit-content;flex-wrap:wrap}
+.tab{font-family:var(--mono);font-size:11px;font-weight:500;padding:8px 15px;border-radius:7px;background:transparent;color:var(--text3);border:none;cursor:pointer;transition:all .2s;letter-spacing:.04em;text-transform:uppercase}
+.tab.on{background:var(--bg4);color:var(--cyan);border:1px solid var(--border2)}
+.tab:hover:not(.on){color:var(--text2)}
+.panel{display:none}.panel.on{display:block}
+
+.sec{margin-bottom:18px}
+.sec-hd{font-family:var(--mono);font-size:9px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.12em;margin-bottom:9px;display:flex;align-items:center;gap:8px}
+.sec-hd::after{content:'';flex:1;height:1px;background:var(--border)}
+
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.g6{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+@media(max-width:600px){.g4,.g6{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr}}
+@media(max-width:380px){.g2,.g3{grid-template-columns:1fr}}
+
+.fld label{display:block;font-family:var(--mono);font-size:9px;color:var(--text3);letter-spacing:.08em;text-transform:uppercase;margin-bottom:5px}
+.fld input,.fld select,.fld textarea{width:100%;background:var(--bg2);color:var(--text);font-family:var(--mono);font-size:12px;border:1px solid var(--border2);border-radius:7px;padding:8px 10px;outline:none;transition:border-color .2s}
+.fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--cyan)}
+.fld select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%233d5a7a' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:26px;-webkit-appearance:none}
+.fld input::placeholder,.fld textarea::placeholder{color:var(--text4)}
+.fld textarea{resize:vertical;min-height:100px;font-size:11px;line-height:1.6}
+
+.ohlcv-hd{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:5px}
+.ohlcv-hd span{font-family:var(--mono);font-size:9px;color:var(--text3);letter-spacing:.08em;text-transform:uppercase;padding:0 2px}
+
+.btn-run{width:100%;padding:13px;font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;background:linear-gradient(135deg,#0ea5e9,#38bdf8);color:#000;border:none;border-radius:9px;cursor:pointer;transition:all .2s;margin-top:6px}
+.btn-run:hover{filter:brightness(1.1);transform:translateY(-1px);box-shadow:0 8px 28px rgba(56,189,248,.25)}
+.btn-run:active{transform:translateY(0)}
+.btn-run:disabled{opacity:.4;cursor:not-allowed;transform:none;filter:none}
+.btn-sm{font-family:var(--mono);font-size:11px;padding:7px 14px;border:1px solid var(--border2);border-radius:7px;background:transparent;color:var(--text2);cursor:pointer;transition:all .18s}
+.btn-sm:hover{background:var(--bg3);color:var(--text)}
+
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px}
+.note{font-size:12px;color:var(--text2);line-height:1.75;padding:12px 14px;background:var(--bg3);border-radius:8px;border-left:3px solid var(--amber);margin-bottom:14px}
+
+.prog-wrap{margin:12px 0 4px;display:none}
+.prog-label{font-family:var(--mono);font-size:10px;color:var(--text2);margin-bottom:5px;display:flex;justify-content:space-between}
+.prog-track{height:4px;background:var(--bg4);border-radius:2px;overflow:hidden}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--purple));border-radius:2px;transition:width .3s}
+
+#results{display:none;margin-top:6px}
+
+.sig-hero{border-radius:14px;padding:22px 26px;margin-bottom:14px;position:relative;overflow:hidden;border:1px solid}
+.sig-call{background:linear-gradient(135deg,rgba(74,222,128,.07),rgba(74,222,128,.02));border-color:rgba(74,222,128,.35)}
+.sig-put{background:linear-gradient(135deg,rgba(248,113,113,.07),rgba(248,113,113,.02));border-color:rgba(248,113,113,.35)}
+.sig-none{background:var(--bg2);border-color:var(--border)}
+.sig-hero::after{content:'';position:absolute;top:-50px;right:-50px;width:160px;height:160px;border-radius:50%;filter:blur(50px);pointer-events:none}
+.sig-call::after{background:rgba(74,222,128,.1)}.sig-put::after{background:rgba(248,113,113,.1)}
+.sig-row1{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.sig-name{font-family:var(--mono);font-size:24px;font-weight:700}
+.sig-call .sig-name{color:var(--green)}.sig-put .sig-name{color:var(--red)}.sig-none .sig-name{color:var(--text2)}
+.sig-conf{font-family:var(--mono);font-size:10px;padding:4px 12px;border-radius:100px;border:1px solid;text-transform:uppercase;letter-spacing:.05em}
+.cH{color:var(--green);border-color:rgba(74,222,128,.3);background:var(--green-d)}
+.cM{color:var(--amber);border-color:rgba(251,191,36,.3);background:var(--amber-d)}
+.cL{color:var(--red);border-color:rgba(248,113,113,.3);background:var(--red-d)}
+.sig-meta{font-family:var(--mono);font-size:11px;color:var(--text2);display:flex;gap:14px;flex-wrap:wrap}
+
+.model-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.mc{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:14px 16px;position:relative}
+.mc.win{border-color:var(--border3)}
+.mc-name{font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px}
+.mc-pred{font-family:var(--mono);font-size:15px;font-weight:700;margin-bottom:3px}
+.mc-dir{font-family:var(--mono);font-size:11px;font-weight:600}
+.up{color:var(--green)}.dn{color:var(--red)}.nt{color:var(--text2)}
+.mc-sub{font-size:11px;color:var(--text2);margin-top:3px}
+.mc-tag{position:absolute;top:10px;right:10px;font-family:var(--mono);font-size:9px;color:var(--cyan);background:var(--cyan-d);border:1px solid rgba(56,189,248,.25);border-radius:4px;padding:2px 7px}
+
+.lvl-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.lvl{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.lvl-lbl{font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:5px}
+.lvl-val{font-family:var(--mono);font-size:17px;font-weight:700}
+.lvl-e .lvl-val{color:var(--cyan)}.lvl-s .lvl-val{color:var(--red)}.lvl-t .lvl-val{color:var(--green)}
+.lvl-sub{font-family:var(--mono);font-size:10px;color:var(--text3);margin-top:3px}
+
+.conf-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:14px}
+.conf-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.conf-title{font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.1em}
+.conf-score{font-family:var(--mono);font-size:13px;font-weight:700}
+.conf-bar-wrap{height:4px;background:var(--bg4);border-radius:2px;overflow:hidden;margin-bottom:14px}
+.conf-bar-fill{height:100%;border-radius:2px;transition:width .6s cubic-bezier(.4,0,.2,1)}
+.bg{background:linear-gradient(90deg,var(--green),#86efac)}
+.ba{background:linear-gradient(90deg,var(--amber),#fde68a)}
+.br{background:linear-gradient(90deg,var(--red),#fca5a5)}
+.chk-list{display:flex;flex-direction:column;gap:7px}
+.chk{display:flex;align-items:flex-start;gap:9px;font-size:12px;color:var(--text2);line-height:1.5}
+.cdot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:4px}
+.cg{background:var(--green)}.ca{background:var(--amber)}.cr{background:var(--red)}.cx{background:var(--text3)}
+
+.chart-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:14px}
+.chart-hdr{font-family:var(--mono);font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.1em;margin-bottom:12px}
+.chart-wrap{position:relative;height:200px}
+
+.risk-box{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px 16px;font-size:12px;color:var(--text2);line-height:1.75}
+.risk-box strong{color:var(--text);font-weight:500}
+.hr{border:none;border-top:1px solid var(--border);margin:20px 0}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.au{animation:fadeUp .35s ease forwards}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid rgba(56,189,248,.2);border-top-color:var(--cyan);border-radius:50%;animation:spin .7s linear infinite;margin-right:6px;vertical-align:middle}
+
+footer{padding:22px 0;margin-top:28px;border-top:1px solid var(--border);text-align:center}
+footer p{font-family:var(--mono);font-size:9px;color:var(--text3);letter-spacing:.05em;line-height:2}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-thumb{background:var(--bg5);border-radius:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+<div class="hdr">
+  <div class="brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 24 24"><path d="M2 20h20M6 20V10l6-6 6 6v10"/><polyline points="10 20 10 14 14 14 14 20"/></svg>
+    </div>
+    <div>
+      <div class="brand-name">NSE AI SIGNAL ENGINE</div>
+      <div class="brand-sub">ARIMA · SARIMA · LSTM &nbsp;|&nbsp; Nifty · BankNifty · Finnifty</div>
+    </div>
+  </div>
+  <div class="hdr-pills">
+    <span class="pill pill-c">ARIMA</span>
+    <span class="pill pill-p">SARIMA</span>
+    <span class="pill pill-a">LSTM</span>
+  </div>
+</div>
+</header>
+
+<div style="padding-top:20px">
+<div class="tab-bar">
+  <button class="tab on" onclick="switchTab('manual',this)">Manual</button>
+  <button class="tab" onclick="switchTab('csv',this)">CSV Upload</button>
+  <button class="tab" onclick="switchTab('api',this)">Kite API</button>
+  <button class="tab" onclick="switchTab('about',this)">How Models Work</button>
+</div>
+
+<!-- MANUAL -->
+<div class="panel on" id="panel-manual">
+  <div class="sec">
+    <div class="sec-hd">Instrument</div>
+    <div class="g2">
+      <div class="fld"><label>Symbol</label>
+        <select id="m_sym"><option>Nifty 50</option><option>BankNifty</option><option>Finnifty</option><option>MidcapNifty</option></select>
+      </div>
+      <div class="fld"><label>Timeframe</label>
+        <select id="m_tf"><option>15 min</option><option>5 min</option><option>30 min</option><option>1 hour</option></select>
+      </div>
+    </div>
+  </div>
+  <div class="sec">
+    <div class="sec-hd">Close Prices — last 30+ candles, comma separated</div>
+    <div class="fld">
+      <textarea id="m_closes" placeholder="24510, 24530, 24520, 24555, 24590, 24575, 24610, 24640..."></textarea>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:7px;align-items:center">
+      <button class="btn-sm" onclick="loadSample()">Load sample data</button>
+      <span style="font-family:var(--mono);font-size:10px;color:var(--text3)">Min 20 values · More = better accuracy</span>
+    </div>
+  </div>
+  <div class="sec">
+    <div class="sec-hd">Latest Candle + Context</div>
+    <div class="ohlcv-hd"><span>Open</span><span>High</span><span>Low</span><span>Close</span><span>Volume</span><span>VWAP</span></div>
+    <div class="g6">
+      <div class="fld"><input type="number" id="m_o" placeholder="24910" step=".05"></div>
+      <div class="fld"><input type="number" id="m_h" placeholder="24960" step=".05"></div>
+      <div class="fld"><input type="number" id="m_l" placeholder="24880" step=".05"></div>
+      <div class="fld"><input type="number" id="m_c" placeholder="24930" step=".05"></div>
+      <div class="fld"><input type="number" id="m_v" placeholder="1400000"></div>
+      <div class="fld"><input type="number" id="m_vwap" placeholder="24915" step=".05"></div>
+    </div>
+    <div class="g4" style="margin-top:9px">
+      <div class="fld"><label>EMA 20</label><input type="number" id="m_e20" placeholder="24860" step=".05"></div>
+      <div class="fld"><label>EMA 50</label><input type="number" id="m_e50" placeholder="24700" step=".05"></div>
+      <div class="fld"><label>Support</label><input type="number" id="m_sup" placeholder="24750" step=".05"></div>
+      <div class="fld"><label>Resistance</label><input type="number" id="m_res" placeholder="25000" step=".05"></div>
+    </div>
+    <div class="g2" style="margin-top:9px">
+      <div class="fld"><label>RSI (14)</label><input type="number" id="m_rsi" placeholder="62" min="0" max="100" step=".1"></div>
+      <div class="fld"><label>Volume vs 20-bar avg</label>
+        <select id="m_vol"><option value="HIGH">Above avg</option><option value="NORMAL">Near avg</option><option value="LOW">Below avg</option></select>
+      </div>
+    </div>
+    <div class="fld" style="margin-top:9px">
+      <label>Market Structure</label>
+      <select id="m_struct">
+        <option value="HH_HL">HH / HL — Uptrend</option>
+        <option value="LH_LL">LH / LL — Downtrend</option>
+        <option value="SIDEWAYS">Sideways / Choppy</option>
+      </select>
+    </div>
+  </div>
+  <div class="prog-wrap" id="pw-manual">
+    <div class="prog-label"><span id="pl-manual">Initialising...</span><span id="pp-manual">0%</span></div>
+    <div class="prog-track"><div class="prog-fill" id="pf-manual" style="width:0%"></div></div>
+  </div>
+  <button class="btn-run" id="btn-manual" onclick="runManual()">▶ &nbsp;RUN ARIMA + SARIMA + LSTM ANALYSIS</button>
+</div>
+
+<!-- CSV -->
+<div class="panel" id="panel-csv">
+  <div class="card">
+    <div class="note">Upload a CSV file with OHLCV data. Required column: <strong>close</strong> (case-insensitive). Optional: open, high, low, volume. The engine auto-detects columns.</div>
+    <div class="sec">
+      <div class="sec-hd">Upload CSV File</div>
+      <div class="fld" style="margin-bottom:10px">
+        <input type="file" id="csv_file" accept=".csv" onchange="handleCSV(this)">
+      </div>
+      <div id="csv_info" style="font-family:var(--mono);font-size:11px;color:var(--text2);min-height:18px"></div>
+    </div>
+    <div class="g2" style="margin-bottom:10px">
+      <div class="fld"><label>Symbol</label>
+        <select id="csv_sym"><option>Nifty 50</option><option>BankNifty</option><option>Finnifty</option></select>
+      </div>
+      <div class="fld"><label>Timeframe</label>
+        <select id="csv_tf"><option>15 min</option><option>5 min</option><option>30 min</option></select>
+      </div>
+    </div>
+    <div class="prog-wrap" id="pw-csv">
+      <div class="prog-label"><span id="pl-csv">Training...</span><span id="pp-csv">0%</span></div>
+      <div class="prog-track"><div class="prog-fill" id="pf-csv" style="width:0%"></div></div>
+    </div>
+    <button class="btn-run" id="btn-csv" onclick="runCSV()">▶ &nbsp;ANALYSE CSV DATA</button>
+  </div>
+</div>
+
+<!-- API -->
+<div class="panel" id="panel-api">
+  <div class="card">
+    <div class="note">Zerodha Kite Connect — auto-fetches live candles and runs all three models. Access token resets daily at midnight IST.</div>
+    <div class="g2" style="margin-bottom:10px">
+      <div class="fld"><label>API Key</label><input type="text" id="api_key" placeholder="kitexxx..."></div>
+      <div class="fld"><label>Access Token</label><input type="password" id="api_tok" placeholder="daily token"></div>
+    </div>
+    <div class="g2" style="margin-bottom:14px">
+      <div class="fld"><label>Symbol</label>
+        <select id="api_sym">
+          <option value="NSE:NIFTY50-INDEX">Nifty 50</option>
+          <option value="NSE:NIFTYBANK-INDEX">BankNifty</option>
+          <option value="NSE:FINNIFTY-INDEX">Finnifty</option>
+        </select>
+      </div>
+      <div class="fld"><label>Interval</label>
+        <select id="api_int"><option value="15minute">15 min</option><option value="5minute">5 min</option><option value="30minute">30 min</option></select>
+      </div>
+    </div>
+    <div class="prog-wrap" id="pw-api">
+      <div class="prog-label"><span id="pl-api">Fetching...</span><span id="pp-api">0%</span></div>
+      <div class="prog-track"><div class="prog-fill" id="pf-api" style="width:0%"></div></div>
+    </div>
+    <button class="btn-run" id="btn-api" onclick="runAPI()">▶ &nbsp;FETCH LIVE + ANALYSE</button>
+    <div id="api_st" style="font-family:var(--mono);font-size:11px;color:var(--text2);margin-top:10px;min-height:16px"></div>
+    <p style="font-family:var(--mono);font-size:10px;color:var(--text3);margin-top:12px;line-height:1.7">Note: Kite API may block direct browser requests due to CORS. For production use, run through a local Node.js proxy.</p>
+  </div>
+</div>
+
+<!-- ABOUT -->
+<div class="panel" id="panel-about">
+  <div class="card">
+    <div style="display:flex;flex-direction:column;gap:16px;font-size:13px;color:var(--text2);line-height:1.8">
+      <div><span style="font-family:var(--mono);color:var(--cyan);font-weight:700">ARIMA — Auto-Regressive Integrated Moving Average</span><br>
+      Fits a statistical model to the price series using past values (AR terms), differencing to remove trend (I), and moving average of residuals (MA). In-browser implementation uses Yule-Walker equations for AR parameter estimation. Config: p=2, d=1, q=1. Best for short-term linear momentum.</div>
+      <div><span style="font-family:var(--mono);color:var(--purple);font-weight:700">SARIMA — Seasonal ARIMA</span><br>
+      Extends ARIMA with a seasonal component (s=13 ≈ half trading day of 15-min bars). Captures intraday cyclical patterns: opening gap, midday consolidation, closing surge. NSE instruments exhibit strong time-of-day seasonality that SARIMA models explicitly.</div>
+      <div><span style="font-family:var(--mono);color:var(--amber);font-weight:700">LSTM — Long Short-Term Memory Neural Network</span><br>
+      Deep learning model trained live in your browser using TensorFlow.js. Architecture: Input window (10 candles) → LSTM layer (32 units) → Dense (16, ReLU) → Output (1). Trained for 40 epochs with Adam optimizer. Captures non-linear patterns and longer-range dependencies invisible to statistical models. Training takes 5–20 seconds.</div>
+      <div><span style="font-family:var(--mono);color:var(--green);font-weight:700">ENSEMBLE SIGNAL LOGIC</span><br>
+      Weighted vote: ARIMA 25% · SARIMA 30% · LSTM 45%. Combined with quant indicator confluence (EMAs, VWAP, RSI, volume, candle). Agreement between model ensemble direction and indicator direction required for a trade signal. Sideways market = NO TRADE always.</div>
+      <div><span style="font-family:var(--mono);color:var(--red);font-weight:700">LIMITATIONS</span><br>
+      In-browser models are simplified approximations. LSTM accuracy improves significantly with 100+ candles. All models predict direction probability — not price with certainty. Never trade without your own confirmation. Not financial advice.</div>
+    </div>
+  </div>
+</div>
+
+<!-- RESULTS -->
+<div id="results">
+  <div class="hr"></div>
+  <div id="sig-hero" class="sig-hero sig-none au">
+    <div class="sig-row1">
+      <span id="sig-name" class="sig-name">—</span>
+      <span id="sig-conf" class="sig-conf cL"></span>
+      <span id="sig-setup" style="font-family:var(--mono);font-size:11px;color:var(--text2)"></span>
+    </div>
+    <div class="sig-meta" id="sig-meta"></div>
+  </div>
+  <div class="model-row au" id="model-row"></div>
+  <div class="lvl-row au" id="lvl-row" style="display:none"></div>
+  <div class="chart-card au">
+    <div class="chart-hdr">Price history + model forecasts</div>
+    <div class="chart-wrap"><canvas id="fchart"></canvas></div>
+  </div>
+  <div class="conf-card au">
+    <div class="conf-hdr">
+      <span class="conf-title">Confluence — Indicators + AI Models</span>
+      <span class="conf-score" id="conf-txt">—</span>
+    </div>
+    <div class="conf-bar-wrap"><div class="conf-bar-fill" id="conf-bar" style="width:0%"></div></div>
+    <div class="chk-list" id="chk-list"></div>
+  </div>
+  <div class="risk-box au" id="risk-box"></div>
+</div>
+
+</div>
+<footer>
+  <p>NSE AI SIGNAL ENGINE · ARIMA + SARIMA + LSTM ENSEMBLE</p>
+  <p>EDUCATIONAL & RESEARCH USE ONLY · NOT FINANCIAL ADVICE · OPTIONS TRADING CARRIES SUBSTANTIAL RISK OF LOSS</p>
+</footer>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const gv=id=>parseFloat($(id).value)||0;
+const gs=id=>$(id).value;
+const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const diff=a=>a.slice(1).map((v,i)=>v-a[i]);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function switchTab(id,btn){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
+  $('panel-'+id).classList.add('on'); btn.classList.add('on');
+}
+
+function calcEMA(prices,period){
+  const k=2/(period+1); let e=prices[0];
+  for(let i=1;i<prices.length;i++) e=prices[i]*k+e*(1-k);
+  return e;
+}
+
+function setProg(pfx,pct,lbl){
+  const w=$(pfx.replace('p','pw-').replace('w',''));
+  // simpler approach:
+  const wEl=$('pw-'+pfx), fEl=$('pf-'+pfx), lEl=$('pl-'+pfx), pEl=$('pp-'+pfx);
+  if(wEl) wEl.style.display='block';
+  if(fEl) fEl.style.width=pct+'%';
+  if(lEl&&lbl) lEl.textContent=lbl;
+  if(pEl) pEl.textContent=Math.round(pct)+'%';
+}
+function hideProg(pfx){const w=$('pw-'+pfx); if(w) w.style.display='none';}
+
+// ─── ARIMA AR(2) I(1) MA(1) ───────────────────────────────
+function fitARIMA(closes){
+  let s=[...closes];
+  s=diff(s); // d=1
+  const n=s.length;
+  const m=mean(s);
+  const c=s.map(v=>v-m);
+  const acf=k=>c.slice(k).reduce((a,v,i)=>a+v*c[i],0)/n;
+  const r0=acf(0),r1=acf(1),r2=acf(2);
+  const den=r0*r0-r1*r1||1e-9;
+  let phi1=Math.max(-0.98,Math.min(0.98,(r1*r0-r2*r1)/den));
+  let phi2=Math.max(-0.48,Math.min(0.48,(r0*r2-r1*r1)/den));
+  const res=[];
+  for(let i=2;i<n;i++){
+    const p=m+phi1*(s[i-1]-m)+phi2*(s[i-2]-m);
+    res.push(s[i]-p);
+  }
+  const theta=res.length>1?res.slice(1).reduce((a,r,i)=>a+r*res[i],0)/(res.slice(0,-1).reduce((a,r)=>a+r*r,0)||1):0.1;
+  const last=s.slice(-2), lastR=res.length?res[res.length-1]:0;
+  let fc=m+phi1*(last[1]-m)+phi2*(last[0]-m)+theta*lastR;
+  fc+=closes[closes.length-1]; // un-diff
+  return {forecast:fc,phi1,phi2,theta};
+}
+
+// ─── SARIMA seasonal(s=13) ────────────────────────────────
+function fitSARIMA(closes){
+  const s=13, n=closes.length;
+  if(n<s+5) return fitARIMA(closes);
+  const sd=closes.slice(s).map((v,i)=>v-closes[i]);
+  const ar=fitARIMA(sd);
+  const prevSD=closes[n-1]-closes[n-1-s];
+  const prev2SD=n>2*s?closes[n-s-1]-closes[n-2*s-1]:0;
+  const seasonal=0.3*prevSD+0.7*prev2SD;
+  const base=ar.forecast+closes[n-1-s];
+  return {forecast:base*0.72+(closes[n-1]+seasonal)*0.28};
+}
+
+// ─── LSTM TensorFlow.js ───────────────────────────────────
+async function trainLSTM(closes,onProg){
+  const win=10, n=closes.length;
+  if(n<win+5) throw new Error('Need at least '+(win+5)+' data points for LSTM');
+  const minV=Math.min(...closes), maxV=Math.max(...closes), rng=maxV-minV||1;
+  const norm=v=>(v-minV)/rng, denorm=v=>v*rng+minV;
+  const normed=closes.map(norm);
+  const X=[],y=[];
+  for(let i=0;i<=n-win-1;i++){ X.push(normed.slice(i,i+win)); y.push(normed[i+win]); }
+  const xT=tf.tensor3d(X.map(w=>w.map(v=>[v])));
+  const yT=tf.tensor2d(y.map(v=>[v]));
+  const model=tf.sequential();
+  model.add(tf.layers.lstm({units:32,inputShape:[win,1],returnSequences:false}));
+  model.add(tf.layers.dense({units:16,activation:'relu'}));
+  model.add(tf.layers.dense({units:1}));
+  model.compile({optimizer:tf.train.adam(0.01),loss:'meanSquaredError'});
+  const epochs=40;
+  await model.fit(xT,yT,{epochs,batchSize:16,shuffle:true,verbose:0,
+    callbacks:{onEpochEnd:async(ep)=>{onProg((ep+1)/epochs*100); if(ep%8===0) await tf.nextFrame();}}});
+  const lastWin=normed.slice(-win).map(v=>[v]);
+  const inp=tf.tensor3d([lastWin]);
+  const fc=denorm(model.predict(inp).dataSync()[0]);
+  xT.dispose();yT.dispose();inp.dispose();model.dispose();
+  return {forecast:fc};
+}
+
+// ─── INDICATOR CONFLUENCE ────────────────────────────────
+function calcConf(ctx){
+  const {c,o,h,l,e20,e50,vwap,rsi,vol,struct}=ctx;
+  let score=0,checks=[];
+  if(struct==='SIDEWAYS'){
+    checks.push({d:'ca',t:'Market structure: sideways — no directional edge, trade avoided'});
+    return {score:0,checks,dir:'NONE'};
+  }
+  const up=struct==='HH_HL';
+  const dir=up?'UP':'DOWN';
+  if(up){
+    if(e20>e50&&c>e20){score++;checks.push({d:'cg',t:'EMA bullish stack · price above EMA20 ✓'});}
+    else if(c>e20){score+=0.5;checks.push({d:'ca',t:'Price above EMA20 but EMA stack incomplete'});}
+    else checks.push({d:'cr',t:'Price below EMA20 — uptrend not supported'});
+    if(c>vwap){score++;checks.push({d:'cg',t:'Price above VWAP '+vwap.toFixed(2)+' — bullish intraday bias ✓'});}
+    else checks.push({d:'ca',t:'Price below VWAP — full bull control absent'});
+    if(rsi>55&&rsi<70){score++;checks.push({d:'cg',t:'RSI '+rsi.toFixed(1)+' in bullish zone 55–70 ✓'});}
+    else if(rsi>=70){score-=0.5;checks.push({d:'ca',t:'RSI '+rsi.toFixed(1)+' overbought — elevated call risk'});}
+    else checks.push({d:'cx',t:'RSI '+rsi.toFixed(1)+' not in bullish zone'});
+  } else {
+    if(e20<e50&&c<e20){score++;checks.push({d:'cg',t:'EMA bearish stack · price below EMA20 ✓'});}
+    else if(c<e20){score+=0.5;checks.push({d:'ca',t:'Price below EMA20 but EMA stack incomplete'});}
+    else checks.push({d:'cr',t:'Price above EMA20 — downtrend not supported'});
+    if(c<vwap){score++;checks.push({d:'cg',t:'Price below VWAP '+vwap.toFixed(2)+' — bearish intraday bias ✓'});}
+    else checks.push({d:'ca',t:'Price above VWAP — full bear control absent'});
+    if(rsi<45&&rsi>30){score++;checks.push({d:'cg',t:'RSI '+rsi.toFixed(1)+' in bearish zone 30–45 ✓'});}
+    else if(rsi<=30){score-=0.5;checks.push({d:'ca',t:'RSI '+rsi.toFixed(1)+' oversold — put bounce risk'});}
+    else checks.push({d:'cx',t:'RSI '+rsi.toFixed(1)+' not in bearish zone'});
+  }
+  if(vol==='HIGH'){score++;checks.push({d:'cg',t:'Volume above average — strong conviction ✓'});}
+  else if(vol==='LOW'){score-=0.5;checks.push({d:'ca',t:'Volume below average — weak conviction'});}
+  const body=Math.abs(c-o),range=h-l||1;
+  if((up?c>o:c<o)&&body/range>0.5){score++;checks.push({d:'cg',t:'Strong directional candle body >50% of range ✓'});}
+  else checks.push({d:'ca',t:'Candle body weak or counter-directional'});
+  return {score:Math.max(0,score),checks,dir};
+}
+
+// ─── ENSEMBLE ────────────────────────────────────────────
+function ensemble(af,sf,lf,indScore,indDir,cur){
+  const aD=af>cur?'UP':'DOWN', sD=sf>cur?'UP':'DOWN', lD=lf>cur?'UP':'DOWN';
+  const upW=(aD==='UP'?0.25:0)+(sD==='UP'?0.30:0)+(lD==='UP'?0.45:0);
+  const mDir=upW>=0.5?'UP':'DOWN';
+  const mStr=Math.abs(upW-0.5)*2;
+  const agree=(indDir===mDir)||(indDir==='NONE'?false:false);
+  const iw=4,mw=3;
+  const tot=agree?(indScore/4*iw+mStr*mw)/(iw+mw):(indScore/4*0.4*iw)/(iw+mw);
+  let signal='NO TRADE',conf='LOW',setup='Conflicting Signals';
+  if(!agree||indDir==='NONE'){signal='NO TRADE';conf='LOW';setup='Model/Indicator Conflict';}
+  else if(tot>0.62){signal=mDir==='UP'?'CALL':'PUT';conf='HIGH';setup='Strong AI + Indicator Confluence';}
+  else if(tot>0.40){signal=mDir==='UP'?'CALL':'PUT';conf='MEDIUM';setup='Moderate Confluence';}
+  else{signal='NO TRADE';conf='LOW';setup='Insufficient Confluence';}
+  const fmt2=(v,b)=>((v-b)/b*100).toFixed(3);
+  return {signal,conf,setup,tot,upW,mDir,aD,sD,lD,aChg:fmt2(af,cur),sChg:fmt2(sf,cur),lChg:fmt2(lf,cur)};
+}
+
+// ─── RENDER ──────────────────────────────────────────────
+let chartInst=null;
+function renderResults(closes,af,sf,lf,ind,ens,ctx){
+  const {signal,conf,setup,tot,upW,aD,sD,lD,aChg,sChg,lChg}=ens;
+  const cur=closes[closes.length-1];
+
+  // Hero
+  $('sig-hero').className='sig-hero au '+(signal==='CALL'?'sig-call':signal==='PUT'?'sig-put':'sig-none');
+  $('sig-name').textContent=signal==='CALL'?'▲  CALL OPTION':signal==='PUT'?'▼  PUT OPTION':'◼  NO TRADE';
+  const cb=$('sig-conf'); cb.textContent=conf; cb.className='sig-conf '+(conf==='HIGH'?'cH':conf==='MEDIUM'?'cM':'cL');
+  $('sig-setup').textContent='· '+setup;
+  $('sig-meta').innerHTML=
+    `<span>ARIMA ${aD==='UP'?'▲':'▼'} ${aChg}%</span>`+
+    `<span>SARIMA ${sD==='UP'?'▲':'▼'} ${sChg}%</span>`+
+    `<span>LSTM ${lD==='UP'?'▲':'▼'} ${lChg}%</span>`+
+    `<span>AI bull vote: ${(upW*100).toFixed(0)}%</span>`;
+
+  // Model cards
+  const majorDir=[aD,sD,lD].filter(d=>d==='UP').length>=2?'UP':'DOWN';
+  const mcs=[
+    {name:'ARIMA',col:'var(--cyan)',pred:af,dir:aD,chg:aChg,sub:'AR(2,1,1)'},
+    {name:'SARIMA',col:'var(--purple)',pred:sf,dir:sD,chg:sChg,sub:'Seasonal s=13'},
+    {name:'LSTM',col:'var(--amber)',pred:lf,dir:lD,chg:lChg,sub:'32 units · 40 ep'}
+  ];
+  $('model-row').innerHTML=mcs.map(m=>`<div class="mc ${m.dir===majorDir?'win':''}">
+    <div class="mc-name" style="color:${m.col}">${m.name}</div>
+    <div class="mc-pred">${m.pred.toFixed(2)}</div>
+    <div class="mc-dir ${m.dir==='UP'?'up':'dn'}">${m.dir==='UP'?'▲':'▼'} ${m.chg}%</div>
+    <div class="mc-sub">${m.sub}</div>
+    ${m.dir===majorDir?'<div class="mc-tag">Consensus</div>':''}
+  </div>`).join('');
+
+  // Levels
+  const lr=$('lvl-row');
+  if(signal!=='NO TRADE'){
+    const isCall=signal==='CALL';
+    const rng=ctx.h-ctx.l||cur*0.005;
+    const sl=isCall?Math.max(ctx.e20||cur*.996,ctx.vwap||cur*.998,ctx.l)-rng*.1
+                    :Math.min(ctx.e20||cur*1.004,ctx.vwap||cur*1.002,ctx.h)+rng*.1;
+    const tgt=isCall?cur+(cur-sl)*2.5:cur-(sl-cur)*2.5;
+    const rr=(Math.abs(tgt-cur)/Math.abs(sl-cur)).toFixed(2);
+    lr.style.display='grid';
+    lr.innerHTML=
+      `<div class="lvl lvl-e"><div class="lvl-lbl">Entry Zone</div><div class="lvl-val">${cur.toFixed(2)}</div><div class="lvl-sub">Current close</div></div>`+
+      `<div class="lvl lvl-s"><div class="lvl-lbl">Stop Loss</div><div class="lvl-val">${sl.toFixed(2)}</div><div class="lvl-sub">Hard exit</div></div>`+
+      `<div class="lvl lvl-t"><div class="lvl-lbl">Target</div><div class="lvl-val">${tgt.toFixed(2)}</div><div class="lvl-sub">1 : ${rr} R:R</div></div>`;
+  } else lr.style.display='none';
+
+  // Confluence
+  const allChk=[...ind.checks,
+    {d:aD===ens.mDir?'cg':'cr',t:`ARIMA forecast: ${af.toFixed(2)} (${aD}, ${aChg}%)`},
+    {d:sD===ens.mDir?'cg':'ca',t:`SARIMA forecast: ${sf.toFixed(2)} (${sD}, ${sChg}%)`},
+    {d:lD===ens.mDir?'cg':'ca',t:`LSTM forecast: ${lf.toFixed(2)} (${lD}, ${lChg}%)`},
+    {d:upW>=0.5?'cg':'cr',t:`Ensemble bull weight: ${(upW*100).toFixed(0)}% (bear: ${((1-upW)*100).toFixed(0)}%)`}
+  ];
+  const pct=Math.min(tot*100,100);
+  $('conf-txt').textContent=pct.toFixed(0)+'% overall score';
+  const cb2=$('conf-bar'); cb2.style.width='0%';
+  setTimeout(()=>{cb2.style.width=pct+'%'; cb2.className='conf-bar-fill '+(pct>60?'bg':pct>38?'ba':'br');},100);
+  $('chk-list').innerHTML=allChk.map(c=>`<div class="chk"><span class="cdot ${c.d}"></span><span>${c.t}</span></div>`).join('');
+
+  // Chart
+  const hist=closes.slice(-25);
+  if(chartInst){chartInst.destroy();chartInst=null;}
+  const ctx2=$('fchart').getContext('2d');
+  chartInst=new Chart(ctx2,{
+    type:'line',
+    data:{
+      labels:hist.map((_,i)=>'T-'+(hist.length-1-i)).concat(['Forecast']),
+      datasets:[
+        {label:'History',data:hist,borderColor:'rgba(220,232,245,.45)',borderWidth:1.5,pointRadius:0,tension:.3,fill:false},
+        {label:'ARIMA',data:[...Array(hist.length-1).fill(null),hist[hist.length-1],af],borderColor:'rgba(56,189,248,.9)',borderWidth:2,pointRadius:[0,5],borderDash:[4,3],tension:0,fill:false},
+        {label:'SARIMA',data:[...Array(hist.length-1).fill(null),hist[hist.length-1],sf],borderColor:'rgba(167,139,250,.9)',borderWidth:2,pointRadius:[0,5],borderDash:[4,3],tension:0,fill:false},
+        {label:'LSTM',data:[...Array(hist.length-1).fill(null),hist[hist.length-1],lf],borderColor:'rgba(251,191,36,.9)',borderWidth:2,pointRadius:[0,5],borderDash:[4,3],tension:0,fill:false}
+      ]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{color:'#7a9bbf',font:{family:'IBM Plex Mono',size:10},boxWidth:12}}},
+      scales:{
+        x:{ticks:{color:'#3d5a7a',font:{family:'IBM Plex Mono',size:9},maxTicksLimit:8},grid:{color:'rgba(255,255,255,.03)'}},
+        y:{ticks:{color:'#3d5a7a',font:{family:'IBM Plex Mono',size:9}},grid:{color:'rgba(255,255,255,.03)'}}
+      }
+    }
+  });
+
+  $('risk-box').innerHTML=signal==='NO TRADE'
+    ?'<strong>Capital protection active.</strong> AI models and indicator confluence are not in sufficient agreement. No trade is the correct decision — waiting for alignment is itself a risk management action.'
+    :'<strong>Risk reminder:</strong> ARIMA/SARIMA/LSTM estimate direction probability, not certainty. Never risk more than 1–2% of capital per trade. Always use your defined stop loss. AI signal = research tool, <strong>not financial advice</strong>.';
+
+  $('results').style.display='block';
+  setTimeout(()=>$('results').scrollIntoView({behavior:'smooth',block:'nearest'}),100);
+}
+
+// ─── PIPELINE ─────────────────────────────────────────────
+async function pipeline(closes,ctx,pfx,sym,tf){
+  if(closes.length<20){alert('Need at least 20 close values.');return;}
+  const btn=$('btn-'+pfx); if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span>TRAINING MODELS...';}
+  try{
+    setProg(pfx,5,'Running ARIMA...');
+    await sleep(80);
+    const ar=fitARIMA(closes);
+    setProg(pfx,22,'Running SARIMA...');
+    await sleep(80);
+    const sar=fitSARIMA(closes);
+    setProg(pfx,38,'Training LSTM (this takes 5–15s)...');
+    const lstm=await trainLSTM(closes,p=>setProg(pfx,38+p*0.48,'LSTM training '+Math.round(p)+'%'));
+    setProg(pfx,88,'Calculating confluence...');
+    await sleep(80);
+    const ind=calcConf(ctx);
+    setProg(pfx,96,'Generating ensemble signal...');
+    await sleep(80);
+    const ens=ensemble(ar.forecast,sar.forecast,lstm.forecast,ind.score,ind.dir,closes[closes.length-1]);
+    setProg(pfx,100,'Done ✓');
+    await sleep(200);
+    hideProg(pfx);
+    renderResults(closes,ar,sar,lstm,ind,ens,ctx);
+  }catch(e){
+    hideProg(pfx); alert('Error: '+e.message); console.error(e);
+  }finally{
+    if(btn){btn.disabled=false;btn.innerHTML='▶ &nbsp;RUN ARIMA + SARIMA + LSTM ANALYSIS';}
+  }
+}
+
+function parseCloses(raw){return raw.split(/[\n,;\t]+/).map(s=>parseFloat(s.trim())).filter(v=>!isNaN(v)&&v>0);}
+
+function runManual(){
+  const closes=parseCloses($('m_closes').value);
+  const c=gv('m_c')||closes[closes.length-1]||0;
+  const ctx={
+    c,o:gv('m_o')||c,h:gv('m_h')||c*1.003,l:gv('m_l')||c*.997,
+    e20:gv('m_e20')||calcEMA(closes.slice(-20),20),
+    e50:gv('m_e50')||calcEMA(closes.slice(-50),50),
+    vwap:gv('m_vwap')||c,rsi:gv('m_rsi')||50,
+    sup:gv('m_sup'),res:gv('m_res'),
+    vol:gs('m_vol'),struct:gs('m_struct')
+  };
+  pipeline(closes,ctx,'manual',gs('m_sym'),gs('m_tf'));
+}
+
+let csvCloses=[];
+function handleCSV(inp){
+  const file=inp.files[0]; if(!file)return;
+  const r=new FileReader();
+  r.onload=e=>{
+    const lines=e.target.result.split('\n').filter(l=>l.trim());
+    const hdr=lines[0].toLowerCase().split(/[,;\t]/);
+    const ci=hdr.findIndex(h=>h.includes('close'));
+    if(ci===-1){$('csv_info').textContent='⚠ No "close" column found. Columns detected: '+hdr.join(', ');return;}
+    csvCloses=lines.slice(1).map(l=>parseFloat(l.split(/[,;\t]/)[ci])).filter(v=>!isNaN(v)&&v>0);
+    $('csv_info').textContent='✓ Loaded '+csvCloses.length+' candles · Latest close: '+csvCloses[csvCloses.length-1]?.toFixed(2);
+  };
+  r.readAsText(file);
+}
+
+function runCSV(){
+  if(!csvCloses.length){alert('Upload a CSV file first.');return;}
+  const c=csvCloses[csvCloses.length-1];
+  const ctx={c,o:c,h:c*1.003,l:c*.997,e20:calcEMA(csvCloses.slice(-20),20),e50:calcEMA(csvCloses.slice(-50),50),vwap:c,rsi:50,vol:'NORMAL',struct:'HH_HL',sup:0,res:0};
+  pipeline(csvCloses,ctx,'csv',gs('csv_sym'),gs('csv_tf'));
+}
+
+async function runAPI(){
+  const key=$('api_key').value.trim(),tok=$('api_tok').value.trim();
+  const sym=gs('api_sym'),intv=gs('api_int');
+  const st=$('api_st'),btn=$('btn-api');
+  if(!key||!tok){st.textContent='Enter API key and access token first.';return;}
+  st.innerHTML='<span class="spinner"></span>Connecting to Kite...';
+  btn.disabled=true;
+  setProg('api',8,'Fetching candles...');
+  try{
+    const to=new Date(),from=new Date(to.getTime()-10*24*60*60*1000);
+    const fd=d=>d.toISOString().split('T')[0];
+    const tmap={'NSE:NIFTY50-INDEX':'256265','NSE:NIFTYBANK-INDEX':'260105','NSE:FINNIFTY-INDEX':'257801'};
+    const url=`https://api.kite.trade/instruments/historical/${tmap[sym]||'256265'}/${intv}?from=${fd(from)}&to=${fd(to)}`;
+    const resp=await fetch(url,{headers:{'X-Kite-Version':'3','Authorization':'token '+key+':'+tok}});
+    const json=await resp.json();
+    if(json.status!=='success'||!json.data?.candles?.length) throw new Error(json.message||'No candle data returned');
+    const candles=json.data.candles;
+    const closes=candles.map(c=>c[4]);
+    const last=candles[candles.length-1];
+    const [,o,h,l,c,v]=last;
+    const vols=candles.slice(-20).map(x=>x[5]);
+    const avgV=mean(vols);
+    const vol=v>avgV*1.2?'HIGH':v<avgV*.8?'LOW':'NORMAL';
+    const e20=calcEMA(closes.slice(-20),20),e50=calcEMA(closes.slice(-50),50);
+    const vwap=(h+l+c)/3;
+    const gs2=[],ls2=[];
+    for(let i=1;i<=14;i++){const d=closes[closes.length-i]-closes[closes.length-i-1]; d>0?gs2.push(d):ls2.push(Math.abs(d));}
+    const ag=gs2.length?mean(gs2):0,al=ls2.length?mean(ls2):0;
+    const rsi=al===0?100:100-100/(1+ag/al);
+    const highs=candles.slice(-10).map(x=>x[2]),lows=candles.slice(-10).map(x=>x[3]);
+    const isHH=highs[9]>highs[7]&&highs[7]>highs[5],isHL=lows[9]>lows[7];
+    const isLH=highs[9]<highs[7]&&highs[7]<highs[5],isLL=lows[9]<lows[7];
+    const struct=(isHH&&isHL)?'HH_HL':(isLH&&isLL)?'LH_LL':'SIDEWAYS';
+    const ctx={c,o,h,l,e20,e50,vwap,rsi,vol,struct,sup:Math.min(...lows),res:Math.max(...highs)};
+    st.innerHTML='✓ '+closes.length+' candles fetched · Training models...';
+    await pipeline(closes,ctx,'api',sym.split(':')[1],intv);
+    st.innerHTML='';
+  }catch(e){
+    hideProg('api');
+    st.innerHTML='⚠ '+e.message+' — Kite may block browser requests (CORS). Use a local proxy for production.';
+  }finally{btn.disabled=false;}
+}
+
+function loadSample(){
+  $('m_closes').value='24510,24530,24520,24555,24590,24575,24610,24640,24620,24650,24680,24665,24700,24720,24710,24750,24770,24755,24790,24810,24800,24830,24845,24860,24840,24875,24890,24880,24910,24930,24945,24920,24960,24975,24950,24990,25010,24995,25030,25020,25045,25060,25040,25080,25070,25095,25110,25090,25130,25120';
+  $('m_c').value='25120';$('m_o').value='25090';$('m_h').value='25145';$('m_l').value='25075';
+  $('m_vwap').value='25105';$('m_e20').value='24980';$('m_e50').value='24820';
+  $('m_rsi').value='63';$('m_v').value='1650000';
+}
+</script>
+</body>
+</html>
